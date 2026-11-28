@@ -1,9 +1,15 @@
 # Paymos Java SDK
 
+**English** | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Español](README.es.md) | [Deutsch](README.de.md) | [Türkçe](README.tr.md)
+
 Official Java 17+ client for the Paymos Merchant API. It provides the complete
 resource surface — invoices, refunds, withdrawals, balances and static per-customer wallets
 with their confirmed-deposit feed — HMAC signing, bounded cursor iteration, structured errors,
 safe retries, and raw-body webhook verification.
+
+[![Watch: Paymos API Quickstart in 10 Minutes — Sandbox to Signed Webhooks](https://i.ytimg.com/vi/aHQfHszuRBo/maxresdefault.jpg)](https://www.youtube.com/watch?v=aHQfHszuRBo)
+
+> **Video walkthrough (1:22, subtitles in 6 languages):** [Watch on YouTube](https://www.youtube.com/watch?v=aHQfHszuRBo)
 
 ```xml
 <dependency>

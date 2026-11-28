@@ -304,6 +304,12 @@ public final class PaymosClient {
   public final class Invoices {
     /** Creates an invoice. */
     public Invoice create(CreateInvoiceRequest payload) {
+      Objects.requireNonNull(payload);
+      // The server reads quantity as a positive int32; int already stops at its maximum.
+      if (payload.products() != null
+          && payload.products().stream().anyMatch(product -> product.quantity() < 1)) {
+        throw new IllegalArgumentException("products[].quantity must be between 1 and 2147483647");
+      }
       return request(
           "POST", "/v1/invoices", "", Objects.requireNonNull(payload), type(Invoice.class));
     }

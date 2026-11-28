@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-11-28
+
+- fix(java-sdk): reject products[].quantity below 1
+- docs(plugins): add 6-language READMEs (EN/zh-CN/ru/es/de/tr) and YouTube walkthrough previews across all 25 Paymos-labs repos
+
+### Fixed
+- `invoices().create()` refuses `products[].quantity` below 1 with `IllegalArgumentException` before the request, instead of sending a quantity the server rejects with 400. `Invoice.InvoiceProduct` and the reading of invoices are unchanged.
+
 ## [1.6.1] - 2026-11-20
 
 - fix(sdk): allow stamped release versions in PHP SDK tests and apply Java Spotless formatting
