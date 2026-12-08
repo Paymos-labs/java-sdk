@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-08
+
+- test(java-sdk): use flat InvoiceListItem JSON fields in A->B->A cursor cycle test (BUG-1215)
+- fix(wave4b1): connect poll recovery, SDK redirect/HTTPS/cursor-cycle guards, release provenance & ops docs (BUG-1180, BUG-1215, BUG-1216, BUG-1226)
+
 ## [1.6.2] - 2026-11-28
 
 - fix(java-sdk): reject products[].quantity below 1

@@ -15,6 +15,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -703,9 +704,16 @@ public final class PaymosClient {
         new Iterator<>() {
           private O options = initial;
           private Iterator<T> items = Collections.emptyIterator();
-          private String cursor = readCursor.read(initial);
+          private final Set<String> seen = new HashSet<>();
           private int pages;
           private boolean done;
+
+          {
+            String initialCursor = readCursor.read(initial);
+            if (initialCursor != null && !initialCursor.isEmpty()) {
+              seen.add(initialCursor);
+            }
+          }
 
           @Override
           public boolean hasNext() {
@@ -717,10 +725,9 @@ public final class PaymosClient {
               if (next == null || next.isEmpty()) {
                 done = true;
               } else {
-                if (next.equals(cursor))
-                  throw new PaymosException("Paymos API returned the same pagination cursor twice");
-                cursor = next;
-                options = writeCursor.write(options, cursor);
+                if (!seen.add(next))
+                  throw new PaymosException("Paymos API returned a repeated pagination cursor");
+                options = writeCursor.write(options, next);
               }
             }
             return items.hasNext();

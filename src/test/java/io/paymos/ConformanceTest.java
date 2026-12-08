@@ -370,6 +370,36 @@ final class ConformanceTest {
     assertNull(explicitNullInvoice.order().products());
   }
 
+  @Test
+  void iterateRejectsNonAdjacentCursorCycle() {
+    Deque<String> responses =
+        new ArrayDeque<>(
+            List.of(
+                "{\"items\":[{\"invoice_id\":\"inv_1\",\"project_id\":\"prj_1\",\"external_order_id\":\"o1\",\"status\":\"awaiting_payment\",\"is_final\":false,\"is_test\":true,\"amount\":\"10.00\",\"currency\":\"USD\",\"created_at\":1700000000}],\"next_cursor\":\"cur_a\"}",
+                "{\"items\":[{\"invoice_id\":\"inv_2\",\"project_id\":\"prj_1\",\"external_order_id\":\"o2\",\"status\":\"awaiting_payment\",\"is_final\":false,\"is_test\":true,\"amount\":\"10.00\",\"currency\":\"USD\",\"created_at\":1700000000}],\"next_cursor\":\"cur_b\"}",
+                "{\"items\":[{\"invoice_id\":\"inv_3\",\"project_id\":\"prj_1\",\"external_order_id\":\"o3\",\"status\":\"awaiting_payment\",\"is_final\":false,\"is_test\":true,\"amount\":\"10.00\",\"currency\":\"USD\",\"created_at\":1700000000}],\"next_cursor\":\"cur_a\"}"));
+    int[] calls = {0};
+    PaymosClient client =
+        configured(
+            (method, uri, headers, body, timeout) -> {
+              calls[0]++;
+              return new PaymosClient.Response(200, responses.removeFirst(), Map.of());
+            },
+            0);
+
+    PaymosException error =
+        assertThrows(
+            PaymosException.class,
+            () -> {
+              for (InvoiceListItem ignored :
+                  client.invoices.iterate(InvoiceListOptions.builder().build(), 10)) {
+                // drain
+              }
+            });
+    assertTrue(error.getMessage().contains("repeated pagination cursor"));
+    assertEquals(3, calls[0]);
+  }
+
   private static PaymosClient configured(PaymosClient.Transport transport, int maxRetries) {
     return new PaymosClient(
         "pk",

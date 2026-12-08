@@ -1,6 +1,6 @@
 {
   "source_repository": "Paymos-labs/paymos",
   "source_path": "plugins/java-sdk",
-  "source_commit": "5ec09d32eeef994498783adb5e36e6be7f2f26fd",
-  "version": "1.6.2"
+  "source_commit": "e647c2ade7f775d0bfd0a3d6b959c16c08e49fb2",
+  "version": "1.6.3"
 }
