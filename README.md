@@ -93,6 +93,66 @@ if (orderProducts != null) {
 `PaymosApiException`, retaining the response status, body, problem JSON, stable
 error code, field, error kind, and numeric `Retry-After`.
 
+### Discovery and exchange rates
+
+```java
+// Public asset and network catalog — GET /v1/catalog (no API key or HMAC headers)
+Catalog catalog = paymos.catalog.get();
+
+// Exchange rates — GET /v1/rates (Payment pk_ or Payout rk_ key)
+Rates rates = paymos.rates.get(
+    RatesOptions.builder()
+        .currency(List.of("USDT", "USDC"))
+        .fiat(List.of("USD", "EUR"))
+        .build());
+
+// Project payment methods and paymentWindowSeconds — GET /v1/projects/{project_id}/payment-methods (pk_ key)
+ProjectPaymentMethods methods = paymos.projects.paymentMethods("prj_...");
+System.out.println(methods.paymentWindowSeconds() + "s, " + methods.items().size() + " methods");
+```
+
+### Withdrawals, fee estimates, and idempotency
+
+Use a Payout key (`rk_test_...` or `rk_live_...`) to inspect available networks, minimums, fees, and warm/cold destination estimates before creating a withdrawal:
+
+```java
+WithdrawalOptions options = paymos.withdrawals.options();
+WithdrawalEstimate estimate = paymos.withdrawals.estimate(
+    EstimateWithdrawalRequest.builder()
+        .currency("USDT")
+        .network("TRC20")
+        .destinationAddress("TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7")
+        .amount("50.00")
+        .build());
+System.out.println(estimate.fee() + " (" + estimate.destinationState() + ") blockers=" + estimate.blockers());
+
+try {
+  Withdrawal withdrawal = paymos.withdrawals.create(new CreateWithdrawalRequest(
+      "TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7",
+      "TRC20",
+      "USDT",
+      "50.00",
+      "payout_2026_05_01_001",
+      "2.00")); // optional maxFee ceiling
+} catch (PaymosApiException e) {
+  if (e.statusCode() == 409 && e.code().equals("withdrawal_fee_exceeded")) {
+    System.out.println(e.actualFee() + " > " + e.maxFee());
+  } else if (e.statusCode() == 409 && e.code().equals("withdrawal_idempotency_conflict")) {
+    System.out.println(e.existingWithdrawalId() + ": " + e.conflictingFields());
+  }
+  throw e;
+}
+
+// Withdrawal list items include optional txHash() and explorerUrl() once broadcast
+Page<Withdrawal> page = paymos.withdrawals.list(
+    WithdrawalListOptions.builder().limit(20).status(List.of(WithdrawalStatus.COMPLETED)).build());
+for (Withdrawal item : page.items()) {
+  System.out.println(item.withdrawalId() + " " + item.txHash() + " " + item.explorerUrl());
+}
+```
+
+Passing `maxFee` rejects a payout with `409 withdrawal_fee_exceeded` (`e.actualFee()`, `e.maxFee()`) when the live network fee exceeds your cap. `withdrawals.create` validates parameters strictly on replay: reusing `externalOrderId` with identical parameters returns HTTP `200` with `Idempotent-Replayed: true`, while changing parameters throws `PaymosApiException` (`409 withdrawal_idempotency_conflict`) exposing `e.existingWithdrawalId()` and `e.conflictingFields()`.
+
 A payment channel is one payer's reusable set of deposit addresses. Create it,
 read its rails, then poll the confirmed-deposit feed and persist the cursor:
 

@@ -86,6 +86,66 @@ if (orderProducts != null) {
 
 `iterate`, sınırlı ve tembel (lazy) imleç gezintisi sağlar. API hataları `PaymosApiException` fırlatır ve yanıt durumunu, gövdesini, sorun JSON'unu, sabit hata kodunu, alan adını, hata türünü ve sayısal `Retry-After` değerini korur.
 
+### Katalog, kurlar ve ödeme yöntemleri
+
+```java
+// Herkese açık varlık ve ağ kataloğu — GET /v1/catalog (API anahtarı veya HMAC başlığı olmadan)
+Catalog catalog = paymos.catalog.get();
+
+// Güncel kurlar — GET /v1/rates (Payment pk_ veya Payout rk_ anahtarı)
+Rates rates = paymos.rates.get(
+    RatesOptions.builder()
+        .currency(List.of("USDT", "USDC"))
+        .fiat(List.of("USD", "EUR"))
+        .build());
+
+// Proje ödeme yöntemleri ve paymentWindowSeconds — GET /v1/projects/{project_id}/payment-methods (pk_ anahtarı)
+ProjectPaymentMethods methods = paymos.projects.paymentMethods("prj_...");
+System.out.println(methods.paymentWindowSeconds() + "s, " + methods.items().size() + " methods");
+```
+
+### Çekimler, komisyon tahmini ve idempotans
+
+Çekim oluşturmadan önce bir Payout anahtarıyla (`rk_test_...` veya `rk_live_...`) uygun ağları, alt limitleri, komisyonları ve `warm`/`cold` hedef tahminini kontrol edin:
+
+```java
+WithdrawalOptions options = paymos.withdrawals.options();
+WithdrawalEstimate estimate = paymos.withdrawals.estimate(
+    EstimateWithdrawalRequest.builder()
+        .currency("USDT")
+        .network("TRC20")
+        .destinationAddress("TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7")
+        .amount("50.00")
+        .build());
+System.out.println(estimate.fee() + " (" + estimate.destinationState() + ") blockers=" + estimate.blockers());
+
+try {
+  Withdrawal withdrawal = paymos.withdrawals.create(new CreateWithdrawalRequest(
+      "TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7",
+      "TRC20",
+      "USDT",
+      "50.00",
+      "payout_2026_05_01_001",
+      "2.00")); // isteğe bağlı komisyon tavanı maxFee
+} catch (PaymosApiException e) {
+  if (e.statusCode() == 409 && e.code().equals("withdrawal_fee_exceeded")) {
+    System.out.println(e.actualFee() + " > " + e.maxFee());
+  } else if (e.statusCode() == 409 && e.code().equals("withdrawal_idempotency_conflict")) {
+    System.out.println(e.existingWithdrawalId() + ": " + e.conflictingFields());
+  }
+  throw e;
+}
+
+// Çekim ağa yayınlandıktan sonra liste öğelerinde txHash() ve explorerUrl() yer alır
+Page<Withdrawal> page = paymos.withdrawals.list(
+    WithdrawalListOptions.builder().limit(20).status(List.of(WithdrawalStatus.COMPLETED)).build());
+for (Withdrawal item : page.items()) {
+  System.out.println(item.withdrawalId() + " " + item.txHash() + " " + item.explorerUrl());
+}
+```
+
+`maxFee` tanımlandığında canlı ağ komisyonu tavanı aşarsa işlem `409 withdrawal_fee_exceeded` (`e.actualFee()`, `e.maxFee()`) ile reddedilir. `withdrawals.create` tekrarda parametreleri sıkı biçimde doğrular: aynı `externalOrderId` ve birebir aynı parametrelerle tekrar çağrı HTTP `200` ile `Idempotent-Replayed: true` döndürür; farklı parametrelerde `PaymosApiException` (`409 withdrawal_idempotency_conflict`, `e.existingWithdrawalId()` ve `e.conflictingFields()`) fırlatılır.
+
 Ödeme kanalı, tek bir ödeyiciye ait yeniden kullanılabilir yatırma adresleri kümesidir. Kanalı oluşturun, ağlarını okuyun, ardından onaylı yatırma akışını düzenli olarak sorgulayıp imleci kaydedin:
 
 ```java

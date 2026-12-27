@@ -56,6 +56,15 @@ public final class PaymosClient {
   private final Duration baseDelay;
   private final Duration timeout;
 
+  /** Public catalog operations. */
+  public final CatalogResource catalog;
+
+  /** Exchange rate operations. */
+  public final RatesResource rates;
+
+  /** Project discovery operations. */
+  public final ProjectsResource projects;
+
   /** Invoice operations. */
   public final Invoices invoices;
 
@@ -155,6 +164,9 @@ public final class PaymosClient {
     this.maxRetries = maxRetries;
     this.baseDelay = baseDelay;
     this.timeout = timeout;
+    catalog = new CatalogResource();
+    rates = new RatesResource();
+    projects = new ProjectsResource();
     invoices = new Invoices();
     withdrawals = new Withdrawals();
     refunds = new Refunds();
@@ -166,6 +178,16 @@ public final class PaymosClient {
 
   private <T> T request(
       String method, String path, String query, Object payload, JavaType responseType) {
+    return request(method, path, query, payload, responseType, true);
+  }
+
+  private <T> T request(
+      String method,
+      String path,
+      String query,
+      Object payload,
+      JavaType responseType,
+      boolean authenticated) {
     final String body;
     try {
       body = payload == null ? "" : JSON.writeValueAsString(payload);
@@ -175,20 +197,26 @@ public final class PaymosClient {
     byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
 
     for (int attempt = 0; attempt <= maxRetries; attempt++) {
-      String timestamp = Long.toString(clock.instant().getEpochSecond());
-      Map<String, String> headers =
-          Map.of(
-              "Authorization",
-              RequestSigner.authorizationHeader(
-                  apiKey, apiSecret, timestamp, method, path, query, body),
-              "X-Request-Timestamp",
-              timestamp,
-              "Content-Type",
-              "application/json",
-              "Accept",
-              "application/json",
-              "User-Agent",
-              "paymos-java/" + SdkVersion.VALUE);
+      Map<String, String> headers;
+      if (authenticated) {
+        String timestamp = Long.toString(clock.instant().getEpochSecond());
+        headers =
+            Map.of(
+                "Authorization",
+                RequestSigner.authorizationHeader(
+                    apiKey, apiSecret, timestamp, method, path, query, body),
+                "X-Request-Timestamp",
+                timestamp,
+                "Content-Type",
+                "application/json",
+                "Accept",
+                "application/json",
+                "User-Agent",
+                "paymos-java/" + SdkVersion.VALUE);
+      } else {
+        headers =
+            Map.of("Accept", "application/json", "User-Agent", "paymos-java/" + SdkVersion.VALUE);
+      }
 
       Response response;
       try {
@@ -390,6 +418,21 @@ public final class PaymosClient {
 
   /** Withdrawal resource operations. */
   public final class Withdrawals {
+    /** Gets effective withdrawal options and limits. Requires a Payout key. */
+    public WithdrawalOptions options() {
+      return request("GET", "/v1/withdrawals/options", "", null, type(WithdrawalOptions.class));
+    }
+
+    /** Statelessly estimates fees, debit, and blockers for a withdrawal. Requires a Payout key. */
+    public WithdrawalEstimate estimate(EstimateWithdrawalRequest payload) {
+      return request(
+          "POST",
+          "/v1/withdrawals/estimate",
+          "",
+          Objects.requireNonNull(payload),
+          type(WithdrawalEstimate.class));
+    }
+
     /** Creates a withdrawal. */
     public Withdrawal create(CreateWithdrawalRequest payload) {
       return request(
@@ -644,6 +687,42 @@ public final class PaymosClient {
           RequestSigner.buildQuery(options),
           null,
           type(PaymentChannelDepositFeedPage.class));
+    }
+  }
+
+  /** Public catalog resource operations. Anonymous — does not send HMAC headers. */
+  public final class CatalogResource {
+    /** Gets the public asset and network catalog without HMAC authentication headers. */
+    public Catalog get() {
+      return request("GET", "/v1/catalog", "", null, type(Catalog.class), false);
+    }
+  }
+
+  /** Exchange rate resource operations. Accepts either Payment or Payout keys. */
+  public final class RatesResource {
+    /** Gets current exchange rates using server defaults. */
+    public Rates get() {
+      return get(RatesOptions.empty());
+    }
+
+    /** Gets current exchange rates filtered by optional repeatable currencies and fiats. */
+    public Rates get(RatesOptions options) {
+      String query = RequestSigner.buildQuery(options);
+      return request("GET", "/v1/rates", query, null, type(Rates.class));
+    }
+  }
+
+  /** Project discovery resource operations. Requires a Payment key. */
+  public final class ProjectsResource {
+    /** Gets configured payment methods and checkout bounds for a project. */
+    public ProjectPaymentMethods paymentMethods(String projectId) {
+      id(projectId);
+      return request(
+          "GET",
+          "/v1/projects/" + RequestSigner.encodePathSegment(projectId) + "/payment-methods",
+          "",
+          null,
+          type(ProjectPaymentMethods.class));
     }
   }
 

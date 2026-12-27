@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
+- fix(merchant-api,sdks): close estimate platform-address oracle, add 429 no-store, fix SDK release gates and stale MCP counts
+- feat(merchant-api): add discovery, rates, payout estimate/controls, project payment window, SDK/MCP/docs/Elsa parity
+
 ## [1.6.3] - 2026-12-08
 
 - test(java-sdk): use flat InvoiceListItem JSON fields in A->B->A cursor cycle test (BUG-1215)

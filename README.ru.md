@@ -86,6 +86,66 @@ if (orderProducts != null) {
 
 Метод `iterate` реализует ленивый ограниченный обход страниц по курсору. При ошибке API выбрасывается `PaymosApiException` — исключение сохраняет HTTP-статус, тело ответа, JSON проблемы, стабильный код ошибки, имя поля, категорию ошибки и числовое значение `Retry-After`.
 
+### Каталог, курсы и методы оплаты
+
+```java
+// Публичный каталог активов и сетей — GET /v1/catalog (без API-ключа и HMAC-заголовков)
+Catalog catalog = paymos.catalog.get();
+
+// Актуальные курсы — GET /v1/rates (ключ pk_ или rk_)
+Rates rates = paymos.rates.get(
+    RatesOptions.builder()
+        .currency(List.of("USDT", "USDC"))
+        .fiat(List.of("USD", "EUR"))
+        .build());
+
+// Методы оплаты проекта и paymentWindowSeconds — GET /v1/projects/{project_id}/payment-methods (ключ pk_)
+ProjectPaymentMethods methods = paymos.projects.paymentMethods("prj_...");
+System.out.println(methods.paymentWindowSeconds() + "s, " + methods.items().size() + " methods");
+```
+
+### Выводы, оценка комиссии и идемпотентность
+
+С ключом выплат (`rk_test_...` или `rk_live_...`) проверьте доступные сети, минимумы, комиссии и оценку адреса (`warm`/`cold`) до создания вывода:
+
+```java
+WithdrawalOptions options = paymos.withdrawals.options();
+WithdrawalEstimate estimate = paymos.withdrawals.estimate(
+    EstimateWithdrawalRequest.builder()
+        .currency("USDT")
+        .network("TRC20")
+        .destinationAddress("TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7")
+        .amount("50.00")
+        .build());
+System.out.println(estimate.fee() + " (" + estimate.destinationState() + ") blockers=" + estimate.blockers());
+
+try {
+  Withdrawal withdrawal = paymos.withdrawals.create(new CreateWithdrawalRequest(
+      "TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7",
+      "TRC20",
+      "USDT",
+      "50.00",
+      "payout_2026_05_01_001",
+      "2.00")); // необязательный потолок комиссии maxFee
+} catch (PaymosApiException e) {
+  if (e.statusCode() == 409 && e.code().equals("withdrawal_fee_exceeded")) {
+    System.out.println(e.actualFee() + " > " + e.maxFee());
+  } else if (e.statusCode() == 409 && e.code().equals("withdrawal_idempotency_conflict")) {
+    System.out.println(e.existingWithdrawalId() + ": " + e.conflictingFields());
+  }
+  throw e;
+}
+
+// После отправки транзакции элементы списка содержат txHash() и explorerUrl()
+Page<Withdrawal> page = paymos.withdrawals.list(
+    WithdrawalListOptions.builder().limit(20).status(List.of(WithdrawalStatus.COMPLETED)).build());
+for (Withdrawal item : page.items()) {
+  System.out.println(item.withdrawalId() + " " + item.txHash() + " " + item.explorerUrl());
+}
+```
+
+Аргумент `maxFee` отклонит вывод с кодом `409 withdrawal_fee_exceeded` (`e.actualFee()`, `e.maxFee()`), если текущая комиссия сети превысит заданный предел. В `withdrawals.create` при повторе действует строгая проверка параметров: тот же `externalOrderId` с прежними параметрами вернёт HTTP `200` и заголовок `Idempotent-Replayed: true`, а изменённые параметры выбросят `PaymosApiException` (`409 withdrawal_idempotency_conflict`) с `e.existingWithdrawalId()` и `e.conflictingFields()`.
+
 Платёжный канал — набор постоянных адресов для пополнения, закреплённый за одним плательщиком. Создайте канал, прочитайте доступные сети, затем опрашивайте ленту подтверждённых депозитов и сохраняйте курсор:
 
 ```java

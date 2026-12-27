@@ -2,7 +2,12 @@ package io.paymos;
 
 import java.util.Objects;
 
-/** Withdrawal returned by create, list, get, and mutation operations. */
+/**
+ * Withdrawal returned by create, list, get, and mutation operations.
+ *
+ * <p>{@code txHash} and {@code explorerUrl} are optional on both single-resource reads and list
+ * items, and remain {@code null} until a broadcast transaction hash is confirmed.
+ */
 public record Withdrawal(
     String withdrawalId,
     String externalOrderId,

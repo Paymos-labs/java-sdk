@@ -86,6 +86,66 @@ if (orderProducts != null) {
 
 `iterate` 提供有界惰性游标遍历。API 请求失败时抛出 `PaymosApiException`，完整保留响应状态码、响应体、问题 JSON、稳定错误码、字段名、错误分类以及数值化的 `Retry-After`。
 
+### 目录查询、汇率与项目支付方式
+
+```java
+// 公开资产与网络目录 — GET /v1/catalog（不发送 API 密钥或 HMAC 请求头）
+Catalog catalog = paymos.catalog.get();
+
+// 实时汇率 — GET /v1/rates（支持 pk_ 或 rk_ 密钥）
+Rates rates = paymos.rates.get(
+    RatesOptions.builder()
+        .currency(List.of("USDT", "USDC"))
+        .fiat(List.of("USD", "EUR"))
+        .build());
+
+// 项目支付方式与 paymentWindowSeconds — GET /v1/projects/{project_id}/payment-methods（需要 pk_ 密钥）
+ProjectPaymentMethods methods = paymos.projects.paymentMethods("prj_...");
+System.out.println(methods.paymentWindowSeconds() + "s, " + methods.items().size() + " methods");
+```
+
+### 提现、费用预估与幂等校验
+
+发起提现前，使用出款密钥（`rk_test_...` 或 `rk_live_...`）查询可用网络、最低限额、手续费以及目标地址的 `warm`/`cold` 预估：
+
+```java
+WithdrawalOptions options = paymos.withdrawals.options();
+WithdrawalEstimate estimate = paymos.withdrawals.estimate(
+    EstimateWithdrawalRequest.builder()
+        .currency("USDT")
+        .network("TRC20")
+        .destinationAddress("TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7")
+        .amount("50.00")
+        .build());
+System.out.println(estimate.fee() + " (" + estimate.destinationState() + ") blockers=" + estimate.blockers());
+
+try {
+  Withdrawal withdrawal = paymos.withdrawals.create(new CreateWithdrawalRequest(
+      "TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7",
+      "TRC20",
+      "USDT",
+      "50.00",
+      "payout_2026_05_01_001",
+      "2.00")); // 可选手续费上限 maxFee
+} catch (PaymosApiException e) {
+  if (e.statusCode() == 409 && e.code().equals("withdrawal_fee_exceeded")) {
+    System.out.println(e.actualFee() + " > " + e.maxFee());
+  } else if (e.statusCode() == 409 && e.code().equals("withdrawal_idempotency_conflict")) {
+    System.out.println(e.existingWithdrawalId() + ": " + e.conflictingFields());
+  }
+  throw e;
+}
+
+// 广播上链后，提现列表条目包含可选的 txHash() 与 explorerUrl()
+Page<Withdrawal> page = paymos.withdrawals.list(
+    WithdrawalListOptions.builder().limit(20).status(List.of(WithdrawalStatus.COMPLETED)).build());
+for (Withdrawal item : page.items()) {
+  System.out.println(item.withdrawalId() + " " + item.txHash() + " " + item.explorerUrl());
+}
+```
+
+传入 `maxFee` 可在实时手续费超过上限时直接拒绝出款（`409 withdrawal_fee_exceeded`，附带 `e.actualFee()` 与 `e.maxFee()`）。`withdrawals.create` 在重放时严格校验参数：相同 `externalOrderId` 且参数完全一致返回 HTTP `200` 与 `Idempotent-Replayed: true`，参数不一致则抛出 `PaymosApiException`（`409 withdrawal_idempotency_conflict`），可通过 `e.existingWithdrawalId()` 和 `e.conflictingFields()` 查看冲突详情。
+
 支付通道（Payment Channel）是为单个付款方分配的一组可长期复用的充值地址。创建通道、读取各网络地址，随后轮询已确认充值记录流并持久化游标：
 
 ```java

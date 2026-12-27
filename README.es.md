@@ -86,6 +86,66 @@ if (orderProducts != null) {
 
 `iterate` ofrece recorrido diferido y acotado por cursor. Los fallos de la API lanzan `PaymosApiException`, conservando el código de estado de la respuesta, el cuerpo, el JSON del problema, el código de error estable, el campo, el tipo de error y el valor numérico de `Retry-After`.
 
+### Catálogo, tipos de cambio y métodos de pago
+
+```java
+// Catálogo público de activos y redes — GET /v1/catalog (sin clave API ni cabeceras HMAC)
+Catalog catalog = paymos.catalog.get();
+
+// Tipos de cambio — GET /v1/rates (clave Payment pk_ o Payout rk_)
+Rates rates = paymos.rates.get(
+    RatesOptions.builder()
+        .currency(List.of("USDT", "USDC"))
+        .fiat(List.of("USD", "EUR"))
+        .build());
+
+// Métodos de pago del proyecto y paymentWindowSeconds — GET /v1/projects/{project_id}/payment-methods (clave pk_)
+ProjectPaymentMethods methods = paymos.projects.paymentMethods("prj_...");
+System.out.println(methods.paymentWindowSeconds() + "s, " + methods.items().size() + " methods");
+```
+
+### Retiros, estimación de comisión e idempotencia
+
+Usa una clave Payout (`rk_test_...` o `rk_live_...`) para consultar redes disponibles, mínimos, comisiones y la estimación `warm`/`cold` antes de crear un retiro:
+
+```java
+WithdrawalOptions options = paymos.withdrawals.options();
+WithdrawalEstimate estimate = paymos.withdrawals.estimate(
+    EstimateWithdrawalRequest.builder()
+        .currency("USDT")
+        .network("TRC20")
+        .destinationAddress("TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7")
+        .amount("50.00")
+        .build());
+System.out.println(estimate.fee() + " (" + estimate.destinationState() + ") blockers=" + estimate.blockers());
+
+try {
+  Withdrawal withdrawal = paymos.withdrawals.create(new CreateWithdrawalRequest(
+      "TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7",
+      "TRC20",
+      "USDT",
+      "50.00",
+      "payout_2026_05_01_001",
+      "2.00")); // límite máximo de comisión opcional maxFee
+} catch (PaymosApiException e) {
+  if (e.statusCode() == 409 && e.code().equals("withdrawal_fee_exceeded")) {
+    System.out.println(e.actualFee() + " > " + e.maxFee());
+  } else if (e.statusCode() == 409 && e.code().equals("withdrawal_idempotency_conflict")) {
+    System.out.println(e.existingWithdrawalId() + ": " + e.conflictingFields());
+  }
+  throw e;
+}
+
+// Los elementos de withdrawals.list incluyen txHash() y explorerUrl() opcionales al difundirse
+Page<Withdrawal> page = paymos.withdrawals.list(
+    WithdrawalListOptions.builder().limit(20).status(List.of(WithdrawalStatus.COMPLETED)).build());
+for (Withdrawal item : page.items()) {
+  System.out.println(item.withdrawalId() + " " + item.txHash() + " " + item.explorerUrl());
+}
+```
+
+Pasar `maxFee` rechaza el retiro con `409 withdrawal_fee_exceeded` (`e.actualFee()`, `e.maxFee()`) si la comisión real supera ese tope. `withdrawals.create` valida estrictamente los parámetros al reintentar: repetir el mismo `externalOrderId` con parámetros idénticos devuelve HTTP `200` con `Idempotent-Replayed: true`, mientras que cambiar parámetros lanza `PaymosApiException` (`409 withdrawal_idempotency_conflict`) con `e.existingWithdrawalId()` y `e.conflictingFields()`.
+
 Un canal de pago es el conjunto reutilizable de direcciones de depósito de un pagador. Créalo, lee sus redes y luego consulta periódicamente el flujo de depósitos confirmados guardando el cursor:
 
 ```java

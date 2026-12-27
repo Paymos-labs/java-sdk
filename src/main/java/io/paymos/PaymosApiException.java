@@ -92,6 +92,34 @@ public final class PaymosApiException extends PaymosException {
     return List.copyOf(result);
   }
 
+  /**
+   * Returns the actual withdrawal fee reported by {@code withdrawal_fee_exceeded}, when present.
+   */
+  public String actualFee() {
+    return JsonSupport.optionalText(problem, "actual_fee");
+  }
+
+  /** Returns the caller's max_fee reported by {@code withdrawal_fee_exceeded}, when present. */
+  public String maxFee() {
+    return JsonSupport.optionalText(problem, "max_fee");
+  }
+
+  /**
+   * Returns the existing withdrawal identifier reported by {@code withdrawal_idempotency_conflict},
+   * when present.
+   */
+  public String existingWithdrawalId() {
+    return JsonSupport.optionalText(problem, "existing_withdrawal_id");
+  }
+
+  /**
+   * Returns the conflicting field names reported by {@code withdrawal_idempotency_conflict}, or an
+   * empty list when absent.
+   */
+  public List<String> conflictingFields() {
+    return JsonSupport.stringList(problem, "conflicting_fields");
+  }
+
   /** Classifies the status using the cross-language SDK error contract. */
   public String kind() {
     return switch (statusCode) {
