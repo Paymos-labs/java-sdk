@@ -131,24 +131,7 @@ public final class PaymosClient {
       Duration timeout) {
     require(apiKey, "API key");
     require(apiSecret, "API secret");
-    require(baseUrl, "Base URL");
-    URI parsedBase = URI.create(baseUrl);
-    if (!parsedBase.isAbsolute()
-        || parsedBase.getHost() == null
-        || parsedBase.getRawQuery() != null
-        || parsedBase.getRawFragment() != null
-        || !(parsedBase.getRawPath().isEmpty() || parsedBase.getRawPath().equals("/")))
-      throw new IllegalArgumentException("Base URL must be an absolute origin without a path");
-    String scheme =
-        parsedBase.getScheme() == null ? "" : parsedBase.getScheme().toLowerCase(Locale.ROOT);
-    String host = parsedBase.getHost().toLowerCase(Locale.ROOT);
-    boolean loopback = host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]");
-    // The API secret signs every request, so this scheme decides whether that credential is
-    // readable in transit. HTTPS in production; plain HTTP only against a loopback host, which is
-    // what a local integration test points at. Mirrors the Rust SDK's validate_base_url.
-    if (!scheme.equals("https") && !(scheme.equals("http") && loopback))
-      throw new IllegalArgumentException(
-          "Base URL must use HTTPS (HTTP is allowed only for loopback tests)");
+    String normalizedBaseUrl = validateBaseUrl(baseUrl);
     if (maxRetries < 0 || maxRetries > 10)
       throw new IllegalArgumentException("maxRetries must be between 0 and 10");
     if (baseDelay == null || baseDelay.isNegative())
@@ -158,7 +141,7 @@ public final class PaymosClient {
 
     this.apiKey = apiKey;
     this.apiSecret = apiSecret;
-    this.baseUrl = baseUrl.replaceAll("/+$", "");
+    this.baseUrl = normalizedBaseUrl;
     this.transport = Objects.requireNonNull(transport, "Transport is required");
     this.clock = Objects.requireNonNull(clock, "Clock is required");
     this.maxRetries = maxRetries;
@@ -735,11 +718,11 @@ public final class PaymosClient {
     }
   }
 
-  /** System resource operations. */
+  /** System resource operations. Anonymous — does not send HMAC headers. */
   public final class SystemResource {
-    /** Gets authenticated server time. */
+    /** Gets server time anonymously without HMAC authentication headers. */
     public ServerTime time() {
-      return request("GET", "/v1/time", "", null, type(ServerTime.class));
+      return request("GET", "/v1/time", "", null, type(ServerTime.class), false);
     }
   }
 
@@ -749,6 +732,9 @@ public final class PaymosClient {
 
   private static void id(String value) {
     require(value, "Resource ID");
+    String trimmed = value.strip();
+    if (trimmed.equals(".") || trimmed.equals(".."))
+      throw new IllegalArgumentException("Resource ID must not be a dot path segment");
   }
 
   private static void reason(String value) {
@@ -758,6 +744,58 @@ public final class PaymosClient {
 
   private static void require(String value, String name) {
     if (value == null || value.isBlank()) throw new IllegalArgumentException(name + " is required");
+  }
+
+  private static String validateBaseUrl(String baseUrl) {
+    require(baseUrl, "Base URL");
+    for (int i = 0; i < baseUrl.length(); i++) {
+      char ch = baseUrl.charAt(i);
+      if (ch <= 0x20
+          || ch == 0x7F
+          || ch == '%'
+          || ch == '?'
+          || ch == '#'
+          || ch == '@'
+          || ch == '\\') {
+        throw new IllegalArgumentException(
+            "Base URL must contain only scheme and authority without userinfo, query, fragment, or"
+                + " percent-encoding");
+      }
+    }
+    URI parsedBase = URI.create(baseUrl);
+    String rawAuthority = parsedBase.getRawAuthority();
+    String rawPath = parsedBase.getRawPath();
+    if (!parsedBase.isAbsolute()
+        || parsedBase.isOpaque()
+        || rawAuthority == null
+        || rawAuthority.isEmpty()
+        || rawAuthority.endsWith(":")
+        || rawAuthority.indexOf('%') >= 0
+        || rawAuthority.indexOf('@') >= 0
+        || parsedBase.getRawUserInfo() != null
+        || parsedBase.getHost() == null
+        || parsedBase.getHost().isEmpty()
+        || parsedBase.getRawQuery() != null
+        || parsedBase.getRawFragment() != null
+        || rawPath == null
+        || !(rawPath.isEmpty() || rawPath.equals("/"))) {
+      throw new IllegalArgumentException("Base URL must be an absolute origin without a path");
+    }
+    if (parsedBase.getPort() == 0 || parsedBase.getPort() > 65535) {
+      throw new IllegalArgumentException("Base URL port must be between 1 and 65535");
+    }
+    String scheme =
+        parsedBase.getScheme() == null ? "" : parsedBase.getScheme().toLowerCase(Locale.ROOT);
+    String host = parsedBase.getHost().toLowerCase(Locale.ROOT);
+    boolean loopback = host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]");
+    // The API secret signs every request, so this scheme decides whether that credential is
+    // readable in transit. HTTPS in production; plain HTTP only against a loopback host, which is
+    // what a local integration test points at. Mirrors the Rust SDK's validate_base_url.
+    if (!scheme.equals("https") && !(scheme.equals("http") && loopback)) {
+      throw new IllegalArgumentException(
+          "Base URL must use HTTPS (HTTP is allowed only for loopback tests)");
+    }
+    return baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
   }
 
   private interface PageFetcher<T, O> {

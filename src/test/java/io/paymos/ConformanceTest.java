@@ -113,6 +113,7 @@ final class ConformanceTest {
   @Test
   void completeResourceRoutes() {
     List<String> calls = new ArrayList<>();
+    List<Map<String, String>> capturedHeaders = new ArrayList<>();
     PaymosClient.Transport transport =
         (method, uri, headers, body, timeout) -> {
           calls.add(
@@ -120,6 +121,7 @@ final class ConformanceTest {
                   + " "
                   + uri.getRawPath()
                   + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery()));
+          capturedHeaders.add(headers);
           String path = uri.getPath();
           String response;
           if (path.equals("/v1/time")) response = "{\"server_time\":1700000000}";
@@ -194,6 +196,14 @@ final class ConformanceTest {
             "GET /v1/payment-channel-deposits/pcd_1",
             "GET /v1/balances");
     assertEquals(expected, calls);
+    // C8-07: GET /v1/time must be sent anonymously without HMAC headers.
+    assertFalse(capturedHeaders.get(0).containsKey("Authorization"));
+    assertFalse(capturedHeaders.get(0).containsKey("X-Request-Timestamp"));
+    assertEquals("application/json", capturedHeaders.get(0).get("Accept"));
+    for (int i = 1; i < capturedHeaders.size(); i++) {
+      assertTrue(capturedHeaders.get(i).containsKey("Authorization"));
+      assertTrue(capturedHeaders.get(i).containsKey("X-Request-Timestamp"));
+    }
   }
 
   @Test

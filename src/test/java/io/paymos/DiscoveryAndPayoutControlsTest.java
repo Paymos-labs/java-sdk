@@ -491,6 +491,68 @@ final class DiscoveryAndPayoutControlsTest {
     recorder.assertDrained();
   }
 
+  @Test
+  void baseUrlEnforcesCanonicalOriginValidation() {
+    List<String> validUrls =
+        List.of(
+            "https://api.paymos.io",
+            "https://api.paymos.io/",
+            "https://sandbox.paymos.io:8443/",
+            "http://localhost:8080",
+            "http://localhost:8080/",
+            "http://127.0.0.1:8080",
+            "http://127.0.0.1:8080/",
+            "http://[::1]:8080",
+            "http://[::1]:8080/");
+    for (String validUrl : validUrls) {
+      PaymosClient client = new PaymosClient("pk_test_key", "sk_test_secret", validUrl);
+      assertTrue(client.catalog != null);
+    }
+
+    List<String> invalidUrls =
+        List.of(
+            "",
+            "   ",
+            "http://api.paymos.io",
+            "http://example.com:8080",
+            "ftp://api.paymos.io",
+            "https://",
+            "https://:443",
+            "https://api.paymos.io:",
+            "https:api.paymos.io",
+            "https://api.paymos.io/v1",
+            "https://api.paymos.io/proxy",
+            "https://api.paymos.io//",
+            "https://api.paymos.io///",
+            "http://127.0.0.1:8080/v1",
+            "http://127.0.0.1:8080///",
+            "https://api.paymos.io/.",
+            "https://api.paymos.io/a/..",
+            "https://api.paymos.io?foo=bar",
+            "https://api.paymos.io/?foo=bar",
+            "https://api.paymos.io?",
+            "https://api.paymos.io#frag",
+            "https://api.paymos.io/#frag",
+            "https://api.paymos.io#",
+            "https://user:pass@api.paymos.io",
+            "https://user@api.paymos.io",
+            "https://:pass@api.paymos.io",
+            "https://@api.paymos.io",
+            "http://user:pass@127.0.0.1:8080",
+            "https://%6c%6f%63%61%6c%68%6f%73%74",
+            "http://%6c%6f%63%61%6c%68%6f%73%74:8080",
+            "https://api.paymos.io%2e",
+            "http://[::1%25eth0]:8080",
+            "https://api.paymos.io\\v1",
+            "https://api.paymos.io\r\n");
+    for (String badUrl : invalidUrls) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> new PaymosClient("pk_test_key", "sk_test_secret", badUrl),
+          "Expected rejection for baseUrl: " + badUrl);
+    }
+  }
+
   private static PaymosClient client(Recorder recorder) {
     return new PaymosClient(
         "pk_test_key",

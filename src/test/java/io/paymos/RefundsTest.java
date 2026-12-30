@@ -397,6 +397,24 @@ final class RefundsTest {
   }
 
   @Test
+  void dotSegmentResourceIdsNeverReachTheTransport() {
+    Recorder recorder = new Recorder();
+    PaymosClient client = client(recorder);
+
+    for (String badId : List.of(".", "..", " . ", " .. ", "\t..\n")) {
+      assertThrows(IllegalArgumentException.class, () -> client.refunds.get(badId));
+      assertThrows(
+          IllegalArgumentException.class, () -> client.refunds.simulate(badId, "completed"));
+      assertThrows(IllegalArgumentException.class, () -> client.invoices.get(badId));
+      assertThrows(IllegalArgumentException.class, () -> client.withdrawals.get(badId));
+      assertThrows(IllegalArgumentException.class, () -> client.paymentChannels.get(badId));
+      assertThrows(IllegalArgumentException.class, () -> client.paymentChannelDeposits.get(badId));
+      assertThrows(IllegalArgumentException.class, () -> client.projects.paymentMethods(badId));
+    }
+    assertTrue(recorder.targets.isEmpty());
+  }
+
+  @Test
   void iterationRejectsRepeatedCursorsAndRespectsThePageBound() {
     Recorder repeated = new Recorder(response(200, page(List.of(), "same")));
     Iterable<Refund> items =
